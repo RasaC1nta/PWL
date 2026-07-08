@@ -18,7 +18,7 @@ class TransaksiController extends BaseController
 
     public function __construct()
     {
-        helper(['number', 'form']);
+        helper(['number', 'form', 'promo']);
         $this->cart = service('cart');
         $this->transactionModel = new TransactionModel();
         $this->transactionDetailModel = new TransactionDetailModel(); 
@@ -184,24 +184,36 @@ class TransaksiController extends BaseController
         }
 
         $ongkir = (int) $this->request->getPost('ongkir');
+        $voucher_code = (string) $this->request->getPost('voucher_code');
+
+        // Kalkulasi menggunakan Promo Helper
+        $biaya_jasa = hitung_biaya_jasa($subtotal);
+        $diskon_voucher = hitung_diskon_voucher($subtotal, $voucher_code);
+        $free_mouse = hitung_free_mouse($subtotal);
+
+        // Hitung total harga akhir
+        $total_harga = $subtotal + $biaya_jasa - $diskon_voucher - $free_mouse + $ongkir;
 
         $transaction = [
-            'username'    => $this->request->getPost('username'),
-            'alamat'      => $this->request->getPost('alamat'),
-            'ongkir'      => $ongkir,
-            'total_harga' => $subtotal + $ongkir,
-            'status'      => 0, 
+            'username'       => $this->request->getPost('username'),
+            'alamat'         => $this->request->getPost('alamat'),
+            'ongkir'         => $ongkir,
+            'total_harga'    => $total_harga,
+            'status'         => 0,
+            'biaya_jasa'     => $biaya_jasa,
+            'voucher_code'   => empty($voucher_code) ? null : $voucher_code,
+            'diskon_voucher' => $diskon_voucher,
+            'free_mouse'     => $free_mouse
         ];
 
-        // insert transaction
         if (!$this->transactionModel->insert($transaction)) {
             $db->transRollback();
+            // dd($this->transactionModel->errors());
             return redirect()->back()->with('error', 'Gagal membuat transaksi');
         }
 
         $transactionId = $this->transactionModel->getInsertID();
 
-        // insert transaction detail
         foreach ($cartItems as $item) {
             $this->transactionDetailModel->insert([
                 'transaction_id' => $transactionId,
@@ -216,9 +228,9 @@ class TransaksiController extends BaseController
 
         if (!$db->transStatus()) {
             return redirect()->back()->with('error', 'Gagal membuat transaksi');
+            // dd($this->transactionModel->errors());
         }
 
-            //hapus session keranjang belanja 
         $this->cart->destroy();
         return redirect()->to(base_url());
     }
